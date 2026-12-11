@@ -1,0 +1,223 @@
+local P,HS,UIS=game:GetService("Players"),game:GetService("HttpService"),game:GetService("UserInputService")
+local lp,f3,saf=P.LocalPlayer or P.PlayerAdded:Wait(),Color3.fromRGB,pcall
+local pg=lp:WaitForChild("PlayerGui")if pg:FindFirstChild("TeleportScpGui")then pg.TeleportScpGui:Destroy()end
+local SLOT_COUNT,SLOT_14,savedPos,posHist,busy=13,14,{},{},{}
+local gH=function(c)return c and c:FindFirstChildOfClass("Humanoid")end
+local gR=function(c)return c and(c:FindFirstChild("HumanoidRootPart")or c:FindFirstChild("UpperTorso")or c:FindFirstChild("Torso"))end
+local okChar=function()local h,r=gH(lp.Character),gR(lp.Character)return(h and r and h.Health>0)and h or nil,r end
+local pKey=function()return"GreekPos_"..tostring(game.PlaceId)..".json"end
+local loadSlot=function()
+	local d if type(isfile)=="function"and type(readfile)=="function"then local ok,ex=saf(isfile,pKey())if ok and ex then local rOk,raw=saf(readfile,pKey())if rOk and raw then saf(function()d=HS:JSONDecode(raw)end)end end end
+	if type(d)=="table"then
+		for i=1,SLOT_COUNT do local c=d[tostring(i)]if type(c)=="table"and #c>=12 then savedPos[i]=CFrame.new(table.unpack(c,1,12))end end
+		local c14=d[tostring(SLOT_14)]if type(c14)=="table"and #c14>=12 then savedPos[SLOT_14]=CFrame.new(table.unpack(c14,1,12))end
+		if #d>=12 then savedPos[1]=CFrame.new(table.unpack(d,1,12))end
+	elseif type(_G.GreekSavedPos)=="table"then
+		for i=1,SLOT_COUNT do if typeof(_G.GreekSavedPos[i])=="CFrame"then savedPos[i]=_G.GreekSavedPos[i]end end
+		if typeof(_G.GreekSavedPos[SLOT_14])=="CFrame"then savedPos[SLOT_14]=_G.GreekSavedPos[SLOT_14]end
+	elseif typeof(_G.GreekSavedPos)=="CFrame"then savedPos[1]=_G.GreekSavedPos end
+end
+loadSlot()
+local flatLook=function(cf)local lk,fl=cf.LookVector,Vector3.new(cf.LookVector.X,0,cf.LookVector.Z)return lk,fl.Magnitude>1e-4 and fl.Unit or Vector3.new(0,0,-1)end
+local applyFacing=function(r,cf,tiltCam)
+	local lk,fl=flatLook(cf)
+	if lk.Magnitude>1e-4 then
+		r.CFrame=CFrame.lookAt(cf.Position,cf.Position+fl)
+		local cam=workspace.CurrentCamera
+		if cam then saf(function()cam.CameraType=Enum.CameraType.Custom local cp=cam.CFrame.Position cam.CFrame=CFrame.lookAt(cp,tiltCam and(cp+fl*0.1+Vector3.new(0,-3.5,0))or(cp+lk))end)end
+	else r.CFrame=cf end
+end
+local tpToCF=function(cf,recBack,tiltCam)
+	local _,r=okChar()if not r or typeof(cf)~="CFrame"then return false end
+	if recBack~=false then local cur=r.CFrame if #posHist==0 or(posHist[#posHist].Position-cur.Position).Magnitude>0.05 then table.insert(posHist,cur)end end
+	local setCF=function(x)if x then saf(function()x.AssemblyLinearVelocity,x.AssemblyAngularVelocity=Vector3.zero,Vector3.zero applyFacing(x,cf,tiltCam)end)end end
+	setCF(r)task.defer(function()local _,r2=okChar()setCF(r2)end)return true
+end
+local tpBackExact=function(cf)if typeof(cf)~="CFrame"then return end tpToCF(cf,false,false)task.delay(0.08,function()tpToCF(cf,false,false)end)end
+local getPart=function(o)return o and(o:IsA("BasePart")and o or((o:IsA("Model")and o.PrimaryPart)or o:FindFirstChild("Handle")or o:FindFirstChildWhichIsA("BasePart",true)))end
+local getPos=function(o)
+	if not o then return nil end local p=getPart(o)if p then return p.Position end
+	local ok,cf=saf(function()return(o:IsA("Model")or o:IsA("Tool"))and o:GetPivot()or(o.Parent and(o.Parent:IsA("Model")or o.Parent:IsA("BasePart"))and(o.Parent:IsA("Model")and o.Parent:GetPivot()or o.Parent.CFrame))end)
+	return(ok and typeof(cf)=="CFrame")and cf.Position or nil
+end
+local decorWords={"statue","scp-173","173","door","button","lever","keypad","914","decor","prop","display","pedestal","stand","trophy","bust","sculpture","fake","dummy","wall","room","part","mesh","frame","light","sign"}
+local matchAny=function(s,list)s=string.lower(tostring(s or""))if s==""then return false end for _,w in ipairs(list)do if string.find(s,w,1,true)then return true end end return false end
+local isDecor=function(nm)return matchAny(nm,decorWords)end
+local isPlayerOwned=function(o)
+	local cur=o while cur and cur~=workspace do if cur:IsA("Backpack")or cur:IsA("StarterPack")or(cur.Parent==workspace and P:GetPlayerFromCharacter(cur))or cur:FindFirstChildOfClass("Humanoid")then return true end cur=cur.Parent end return false
+end
+local hasPickup=function(o)
+	if not o then return false end
+	if o:IsA("Tool")and(o:FindFirstChild("Handle",true)or o:FindFirstChildWhichIsA("ProximityPrompt",true)or o:FindFirstChildWhichIsA("ClickDetector",true))then return true end
+	for _,d in ipairs(o:GetDescendants())do if(d:IsA("ProximityPrompt")and d.Enabled)or d:IsA("ClickDetector")then return true end end
+	if o.Parent then for _,s in ipairs(o.Parent:GetChildren())do if(s:IsA("ProximityPrompt")and s.Enabled)or s:IsA("ClickDetector")then return true end end end
+	return false
+end
+local isNonCharObj=function(o)return o and(o:IsA("Tool")or o:IsA("Model")or o:IsA("BasePart"))and not(o:IsA("Model")and o:FindFirstChildOfClass("Humanoid"))end
+local isItemObj=function(o,words,reqPickup)
+	if not isNonCharObj(o)then return false end
+	local s,anc=string.lower(o.Name or""),o.Parent
+	if isDecor(s)or matchAny(s,{"npc","boss","body"})or(anc and(isDecor(anc.Name)or string.find(string.lower(anc.Name or""),"display",1,true)))then return false end
+	local hit=matchAny(s,words)or(anc and anc~=workspace and matchAny(anc.Name,words))
+	return hit and(not reqPickup or hasPickup(o))
+end
+local isScp035Mask=function(o)return isItemObj(o,{"scp-035","scp035","scp 035"},true)end
+local isCouncil05Obj=function(o)
+	if not isNonCharObj(o)then return false end
+	local w,s,anc={"บัตรสภา","05 สภา","สภา 05","council 05","council05","council o5"},string.lower(o.Name or""),o.Parent
+	return matchAny(s,w)or(string.find(s,"สภา",1,true)and(string.find(s,"05",1,true)or string.find(s,"บัตร",1,true)))or(string.find(s,"council",1,true)and(string.find(s,"05",1,true)or string.find(s,"o5",1,true)))or(anc and anc~=workspace and matchAny(anc.Name,w))or false
+end
+local isMedkitObj=function(o)return isItemObj(o,{"ชุดปฐมพยาบาล","ปฐมพยาบาล","medkit","med kit","first aid","firstaid"},false)end
+local isScp268Obj=function(o)return isItemObj(o,{"scp-268","scp268","scp 268","268"},false)end
+local isKeycardL4Obj=function(o)
+	if not isNonCharObj(o)then return false end
+	local s,anc=string.lower(o.Name or""),o.Parent
+	if isDecor(s)or matchAny(s,{"npc","boss","body","05","council","สภา"})or(anc and(isDecor(anc.Name)or string.find(string.lower(anc.Name or""),"display",1,true)))then return false end
+	local l4Words={"level 4","level4","lv 4","lv4","lvl 4","lvl4","l4","ระดับ 4","ระดับ4","เลเวล 4","เลเวล4","mtf","ผู้จัดการสถานที่","facility manager","manager"}
+	local cardWords={"keycard","key card","card","บัตร"}
+	local hitName=matchAny(s,l4Words)or(matchAny(s,cardWords)and(string.find(s,"4",1,true)or string.find(s,"mtf",1,true)or string.find(s,"ผู้จัดการ",1,true)or string.find(s,"manager",1,true)))
+	local hitAnc=anc and anc~=workspace and(matchAny(anc.Name,l4Words)or(matchAny(anc.Name,cardWords)and(string.find(string.lower(anc.Name or""),"4",1,true)or string.find(string.lower(anc.Name or""),"mtf",1,true)or string.find(string.lower(anc.Name or""),"ผู้จัดการ",1,true)or string.find(string.lower(anc.Name or""),"manager",1,true))))
+	return hitName or hitAnc or false
+end
+local findFloorY=function(xz,refY,ign)
+	local rp,ex=RaycastParams.new(),{}rp.FilterType=Enum.RaycastFilterType.Exclude
+	if lp.Character then table.insert(ex,lp.Character)end if ign then table.insert(ex,ign)end rp.FilterDescendantsInstances=ex
+	local hit=workspace:Raycast(Vector3.new(xz.X,refY+3,xz.Z),Vector3.new(0,-20,0),rp)
+	return(hit and hit.Instance and hit.Instance.CanCollide)and hit.Position.Y or nil
+end
+local getMaskCF=function(o,tiltDown)
+	local pos=getPos(o)if not pos then return nil end local p=getPart(o)local _,fl=flatLook(p and p.CFrame or CFrame.new())
+	local sxz=pos+fl*0.65 local fy=findFloorY(sxz,pos.Y,o)or findFloorY(pos,pos.Y,o)local sy=fy and(fy+2.8)or(pos.Y+1.2)
+	local tPos,lPos=Vector3.new(sxz.X,sy,sxz.Z),tiltDown and(Vector3.new(sxz.X,sy,sxz.Z)+fl*0.25+Vector3.new(0,-1,0))or Vector3.new(pos.X,sy,pos.Z)
+	return(lPos-tPos).Magnitude>1e-4 and CFrame.lookAt(tPos,lPos)or CFrame.new(tPos)
+end
+local get268StandCF=function(o)
+	local sp=getPart(o)
+	if not sp and o and o.Parent then for _,x in ipairs(o.Parent:GetDescendants())do if x:IsA("BasePart")and not isDecor(x.Name)then sp=x break end end end
+	local pos=sp and sp.Position or getPos(o)if not pos then return nil end
+	local _,fl=flatLook(sp and sp.CFrame or CFrame.new())
+	local sxz=pos+fl*0.65 local fy=findFloorY(sxz,pos.Y,o)or findFloorY(pos,pos.Y,o)local sy=fy and(fy+2.8)or(pos.Y+1.2)
+	local tPos,lPos=Vector3.new(sxz.X,sy,sxz.Z),Vector3.new(sxz.X,sy,sxz.Z)+fl*0.25+Vector3.new(0,-1,0)
+	return(lPos-tPos).Magnitude>1e-4 and CFrame.lookAt(tPos,lPos)or CFrame.new(tPos)
+end
+local getScp035UnderCF=function(o)
+	local pos=getPos(o)if not pos then return nil end local p=getPart(o)local _,fl=flatLook(p and p.CFrame or CFrame.new())
+	local sxz=pos+fl*0.15 local fy=findFloorY(sxz,pos.Y,o)or findFloorY(pos,pos.Y,o)local sy=fy and math.min(fy+1.1,pos.Y-1.3)or(pos.Y-1.4)
+	local tPos,lPos=Vector3.new(sxz.X,sy,sxz.Z),Vector3.new(pos.X,pos.Y,pos.Z)+fl*0.05
+	return(lPos-tPos).Magnitude>1e-4 and CFrame.lookAt(tPos,lPos)or CFrame.new(tPos)
+end
+local setHeadBow=function(char,en)
+	local n=char and char:FindFirstChild("Neck",true)
+	if n and n:IsA("Motor6D")then saf(function()
+		if en then if not n:GetAttribute("OrigC0")then n:SetAttribute("OrigC0",n.C0)end n.C0=n:GetAttribute("OrigC0")*CFrame.Angles(math.rad(-88),0,0)
+		elseif n:GetAttribute("OrigC0")then n.C0=n:GetAttribute("OrigC0")end
+	end)end
+end
+local setTempWallBypass=function(targetObj,r)
+	local saved,tPos,char,rp,ign={},getPos(targetObj),lp.Character,RaycastParams.new(),{}rp.FilterType=Enum.RaycastFilterType.Exclude
+	if char then table.insert(ign,char)end if targetObj then table.insert(ign,targetObj)end rp.FilterDescendantsInstances=ign
+	if r and tPos and(tPos-r.Position).Magnitude>1e-3 then
+		local delta=tPos-r.Position
+		for step=1,6 do local hit=workspace:Raycast(r.Position,delta*(step/6),rp)local hp=hit and hit.Instance if hp and hp:IsA("BasePart")and hp.CanCollide and not saved[hp]then saved[hp]=true hp.CanCollide=false end end
+	end
+	if tPos then
+		for _,p in ipairs(workspace:GetPartBoundsInRadius(tPos,4.5))do
+			if p:IsA("BasePart")and p.CanCollide and not saved[p]and(not char or not p:IsDescendantOf(char))and(not targetObj or(p~=targetObj and not p:IsDescendantOf(targetObj)))then saved[p]=p.CanCollide p.CanCollide=false end
+		end
+	end
+	return function()for part,prev in pairs(saved)do if part and part.Parent then saf(function()part.CanCollide=(type(prev)=="boolean"and prev or true)end)end end end
+end
+local fireInteract=function(d,h,r,bp)
+	if d:IsA("Tool")and h and r then
+		local parts={}for _,x in ipairs(d:GetDescendants())do if x:IsA("BasePart")then table.insert(parts,x)end end
+		if #parts==0 then local hd=d:FindFirstChild("Handle")or d:FindFirstChildWhichIsA("BasePart",true)if hd then table.insert(parts,hd)end end
+		if typeof(firetouchinterest)=="function"then for _,hd in ipairs(parts)do saf(firetouchinterest,r,hd,0)saf(firetouchinterest,r,hd,1)end end
+		saf(function()h:EquipTool(d)end)if bp and d.Parent==lp.Character then saf(function()d.Parent=bp end)end
+	elseif d:IsA("BasePart")and h and r and typeof(firetouchinterest)=="function"then saf(firetouchinterest,r,d,0)saf(firetouchinterest,r,d,1)
+	elseif d:IsA("ProximityPrompt")and typeof(fireproximityprompt)=="function"then saf(fireproximityprompt,d)
+	elseif d:IsA("ClickDetector")and typeof(fireclickdetector)=="function"then saf(fireclickdetector,d,0)end
+end
+local tryPickupObj=function(o,h,r,bp)
+	if not o or not h or not r then return end fireInteract(o,h,r,bp)
+	for _,d in ipairs(o:GetDescendants())do fireInteract(d,h,r,bp)end
+	if o.Parent then for _,s in ipairs(o.Parent:GetChildren())do fireInteract(s,h,r,bp)end end
+end
+local pickupOnce=function(h,r)
+	local g,mc,bp=0,lp.Character,lp:FindFirstChildOfClass("Backpack")
+	for _,o in ipairs(workspace:GetDescendants())do
+		if mc and o:IsDescendantOf(mc)then continue end
+		if o:IsA("Tool")then local p=o.Parent local pos=not(p and(p:FindFirstChildOfClass("Humanoid")or P:GetPlayerFromCharacter(p)))and getPos(o)if pos and(pos-r.Position).Magnitude<=24 then fireInteract(o,h,r,bp)g+=1 end
+		elseif(o:IsA("ProximityPrompt")or o:IsA("ClickDetector"))and(not o:IsA("ProximityPrompt")or o.Enabled)then local pos=getPos(o)if pos and(pos-r.Position).Magnitude<=20 and not isDecor(o.Name)and not isDecor(o.Parent and o.Parent.Name)then fireInteract(o)g+=1 end end
+	end return g
+end
+local grabNearby=function(d)task.delay(d or 0.35,function()local h,r=okChar()if h and r then pickupOnce(h,r)end end)end
+local cache035,cacheO5,cacheMed,cache268,cacheL4={},{},{},{},{}
+local scanFast=function(cache,checkFn,tiltDown,checkOther,cfFn)
+	local myChar,other,buildCF=lp.Character,false,cfFn or function(obj)return getMaskCF(obj,tiltDown)end
+	local eval=function(o)if isPlayerOwned(o)then if checkOther and(not myChar or not o:IsDescendantOf(myChar))then other=true end return nil end local cf=buildCF(o)return cf and{obj=o,cf=cf}or nil end
+	for i=#cache,1,-1 do local o=cache[i]if not o or not o.Parent or not o:IsDescendantOf(workspace)then table.remove(cache,i)elseif checkFn(o)then local hit=eval(o)if hit then return hit,other end end end
+	for _,o in ipairs(workspace:GetDescendants())do if isNonCharObj(o)and checkFn(o)then table.insert(cache,o)local hit=eval(o)if hit then return hit,other end end end
+	return nil,other
+end
+local runGrab=function(key,cf,d1,d2,opts)
+	opts=opts or{}if busy[key]then return"Busy..."end local _,r=okChar()if not r then return"No Char"end
+	local backCF,restoreWalls=r.CFrame,opts.bypassWalls and setTempWallBypass(opts.obj,r)or nil
+	if not tpToCF(cf,false,opts.tiltCam)then if restoreWalls then restoreWalls()end return"No Char"end
+	if opts.bow then setHeadBow(lp.Character,true)end busy[key]=true
+	if opts.obj then saf(function()local h1,r1=okChar()local bp1=lp:FindFirstChildOfClass("Backpack")if h1 and r1 then tryPickupObj(opts.obj,h1,r1,bp1)end end)end
+	task.spawn(function()
+		task.wait(d1)saf(function()local h2,r2=okChar()local bp2=lp:FindFirstChildOfClass("Backpack")if h2 and r2 then if opts.obj then tryPickupObj(opts.obj,h2,r2,bp2)end pickupOnce(h2,r2)end end)
+		task.wait(d2)saf(function()if opts.bow then setHeadBow(lp.Character,false)end if restoreWalls then restoreWalls()end tpBackExact(backCF)end)busy[key]=false
+	end)
+	return opts.msg
+end
+local grabItem=function(cache,fn,missMsg,key,opts,cfFn)local t=scanFast(cache,fn,true,false,cfFn)if not t then return missMsg end opts.obj=t.obj return runGrab(key,t.cf,0.19,0.14,opts)end
+local tpGunII=function()if not savedPos[13]then loadSlot()end local cf=savedPos[13]if not cf then return"No ปืน(II)"end return runGrab("gun",cf,0.26,0.19,{msg="ปืน(II) & Back!"})end
+local tpPos14=function()if not savedPos[SLOT_14]then loadSlot()end local cf=savedPos[SLOT_14]if not cf then return"No Pos14"end return runGrab("14",cf,0.22,0.17,{tiltCam=true,bow=true,msg="SCP-005(กุญแจ) Grab & Back!"})end
+local tpO5Keycard=function()return grabItem(cacheO5,isCouncil05Obj,"No บัตรสภา 05","o5",{tiltCam=true,bow=true,msg="Grab บัตรสภา & Back!"})end
+local tpMedkit=function()return grabItem(cacheMed,isMedkitObj,"No ชุดปฐมพยาบาล","med",{tiltCam=true,bow=true,bypassWalls=true,msg="Grab ปฐมพยาบาล & Back!"})end
+local tpScp268=function()return grabItem(cache268,isScp268Obj,"No SCP-268","268",{tiltCam=true,bow=true,bypassWalls=true,msg="Grab SCP-268 & Back!"},get268StandCF)end
+local tpKeycardL4=function()return grabItem(cacheL4,isKeycardL4Obj,"No บัตร Lv.4","l4",{tiltCam=true,bow=true,bypassWalls=true,msg="Grab บัตร Lv.4 & Back!"})end
+local tpToScp035=function()local free,other=scanFast(cache035,isScp035Mask,false,true,getScp035UnderCF)if free then return runGrab("035",free.cf,0.08,0.04,{obj=free.obj,msg="Grab & Back!"})end return other and"มีคนใส่"or"No SCP-035"end
+local tpSlot=function(sl,tag,grab,d)if not savedPos[sl]then loadSlot()end local cf,l=savedPos[sl],tag or("Pos"..sl)if not cf then return"No "..l end if not tpToCF(cf)then return"No Char"end if grab then grabNearby(d)end return"TP "..l.."!"end
+local tpBack=function()if #posHist==0 then return"No Back Pos"end if not okChar()then return"No Char"end local targetCF=table.remove(posHist)if not tpToCF(targetCF,false)then return"No Char"end task.delay(0.08,function()tpToCF(targetCF,false)end)return"Back ("..tostring(#posHist)..")!"end
+local mkO=function(c,p,t)local o=Instance.new(c,p)for k,v in pairs(t or{})do o[k]=v end return o end
+local mkB=function(p,sz,pos,bg,txt,ts,fn,tc)local b=mkO("TextButton",p,{Size=sz,Position=pos,BackgroundColor3=bg,TextColor3=tc or Color3.new(1,1,1),Text=txt,Font=Enum.Font.SourceSansBold,TextSize=ts})if fn then b.MouseButton1Click:Connect(function()fn(b)end)end return b end
+local bindFlash=function(b,lbl,fn)b.MouseButton1Click:Connect(function()local r=fn(b)b.Text=r task.delay(1.2,function()if b.Parent then b.Text=lbl end end)end)end
+local gui=mkO("ScreenGui",pg,{Name="TeleportScpGui",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=10000})
+local wht,drk=f3(245,245,245),f3(20,22,28)
+local togBtn=mkB(gui,UDim2.fromOffset(86,24),UDim2.new(1,-96,0,10),wht,"TeleportScp",11,nil,drk)
+local win=mkO("Frame",gui,{Size=UDim2.fromOffset(224,335),Position=UDim2.new(1,-330,0,10),BackgroundColor3=f3(24,26,32),BorderSizePixel=0})
+mkO("TextLabel",win,{Size=UDim2.new(1,-30,0,22),Position=UDim2.fromOffset(6,0),BackgroundTransparency=1,TextColor3=f3(0,215,255),Font=Enum.Font.SourceSansBold,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,Text="TeleportScp"})
+mkB(win,UDim2.fromOffset(18,16),UDim2.new(1,-22,0,3),f3(50,54,66),"-",13,function()win.Visible=false end)
+togBtn.MouseButton1Click:Connect(function()win.Visible=not win.Visible end)
+local makeBoundedDrag=function(target)
+	local drag,inp,dStart,sPos=false
+	local clamp=function(x,y)local cam=workspace.CurrentCamera local vp=cam and cam.ViewportSize or Vector2.new(1280,720)return UDim2.fromOffset(math.clamp(x,0,math.max(0,vp.X-target.AbsoluteSize.X)),math.clamp(y,0,math.max(0,vp.Y-target.AbsoluteSize.Y)))end
+	target.InputBegan:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then drag,dStart,sPos=true,i.Position,target.AbsolutePosition i.Changed:Connect(function()if i.UserInputState==Enum.UserInputState.End then drag=false end end)end end)
+	target.InputChanged:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch then inp=i end end)
+	UIS.InputChanged:Connect(function(i)if drag and i==inp then local d=i.Position-dStart target.Position=clamp(sPos.X+d.X,sPos.Y+d.Y)end end)
+end
+makeBoundedDrag(togBtn)makeBoundedDrag(win)
+local scroll=mkO("ScrollingFrame",win,{Size=UDim2.new(1,-8,1,-26),Position=UDim2.fromOffset(4,24),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y})
+local addZoneHeader=function(y,title,col)mkO("TextLabel",scroll,{Size=UDim2.new(1,-4,0,20),Position=UDim2.fromOffset(2,y),BackgroundTransparency=1,TextColor3=col or f3(255,220,90),Font=Enum.Font.SourceSansBold,TextSize=14,TextXAlignment=Enum.TextXAlignment.Left,Text=title})return y+21 end
+local addBtnRow=function(y,l,r)
+	for idx,info in ipairs({l,r})do if info then local b=mkB(scroll,UDim2.fromOffset(102,18),UDim2.fromOffset(idx==1 and 2 or 108,y),info[3],info[1],9,info[4],info[5])bindFlash(b,info[1],info[4])end end
+	return y+21
+end
+local y=0
+y=addZoneHeader(y,"ชื่อประตูลิฟต์",f3(0,215,255))
+y=addBtnRow(y,{"ประตู-B",6,f3(0,175,245),function()return tpSlot(6,"ประตู-B")end},{"ประตู-A",8,f3(25,125,65),function()return tpSlot(8,"ประตู-A")end})
+y=addZoneHeader(y,"ชื่อจุดสถานที่",f3(255,185,55))
+y=addBtnRow(y,{"จุดเกิดclass-D",7,f3(235,120,25),function()return tpSlot(7,"จุดเกิดclass-D")end},{"จุดเกิดคลังอาวุธB",9,f3(0,175,245),function()return tpSlot(9,"จุดเกิดคลังอาวุธB")end})
+y=addBtnRow(y,{"scp-914(ตู้สลับ)",4,f3(235,120,25),function()return tpSlot(4,"scp-914(ตู้สลับ)")end},{"ระเบิด05",5,f3(18,18,22),function()return tpSlot(5,"ระเบิด05")end})
+y=addZoneHeader(y,"ชื่อคลังอาวุธ",f3(245,120,185))
+y=addBtnRow(y,{"คลังอาวุธ(ส่วนกลาง)",10,wht,function()return tpSlot(10,"คลังอาวุธ(ส่วนกลาง)")end,drk},{"อาวุธ(ทางออก)",11,wht,function()return tpSlot(11,"อาวุธ(ทางออก)")end,drk})
+y=addBtnRow(y,{"scp-035(หน้ากาก)",1,f3(235,95,165),function()return tpSlot(1,"scp-035(หน้ากาก)")end},{"05ลับ(ปืนIV)",3,f3(135,65,210),function()return tpSlot(3,"05ลับ(ปืนIV)")end})
+y=addBtnRow(y,{"scp-457(ปืนII)",12,wht,function()return tpSlot(12,"scp-457(ปืนII)")end,drk},nil)
+y=y+6
+y=addBtnRow(y,{"Exit",2,f3(45,185,95),function()return tpSlot(2,"Exit")end},{"Back",0,f3(215,55,55),tpBack})
+y=addBtnRow(y,{"ปืน(II)",0,f3(235,195,35),tpGunII,drk},{"TP SCP-035",0,f3(185,75,145),tpToScp035})
+y=addBtnRow(y,{"TP บัตรสภา05",0,f3(18,18,22),tpO5Keycard},{"SCP-005(กุญแจ)",0,f3(225,175,35),tpPos14,drk})
+y=addBtnRow(y,{"TP ชุดปฐมพยาบาล",0,f3(205,35,35),tpMedkit},{"TP SCP-268",0,f3(110,75,185),tpScp268})
+y=addBtnRow(y,{"TP บัตร Lv.4",0,f3(205,35,35),tpKeycardL4},nil)
