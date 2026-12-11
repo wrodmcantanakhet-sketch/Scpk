@@ -1,0 +1,325 @@
+local P,RS,L,HS,UIS=game:GetService("Players"),game:GetService("RunService"),game:GetService("Lighting"),game:GetService("HttpService"),game:GetService("UserInputService")
+local lp,cl,fl,f3,saf=P.LocalPlayer or P.PlayerAdded:Wait(),math.clamp,math.floor,Color3.fromRGB,pcall
+local pg=lp:WaitForChild("PlayerGui")if pg:FindFirstChild("SCPGui")then pg.SCPGui:Destroy()end
+local gH,gR=function(c)return c and c:FindFirstChildOfClass("Humanoid")end,function(c)return c and(c:FindFirstChild("HumanoidRootPart")or c:FindFirstChild("UpperTorso")or c:FindFirstChild("Torso"))end
+local rayEx=function(ig,o,d)local rp=RaycastParams.new()rp.FilterType,rp.FilterDescendantsInstances=Enum.RaycastFilterType.Exclude,ig return workspace:Raycast(o,d,rp)end
+local fmt=function(n)local v=fl(n*100+0.5)/100 return math.abs(v-fl(v+0.5))<1e-6 and tostring(fl(v+0.5))or tostring(v)end
+local Cfg={Aim=false,FOV=150,ShowFOV=true,MaxDist=500,Sticky=35,ESP=false,ESPTeam=false,ESPHP=true,HPDist=1000,ESPDist=1000,TeamCheck=true,NoClip=false,NoFog=false,FPSBoost=false,FB=false,FBLevel=5,TPWalk=false,TPWalkVal=0.4,FreeCam=false,FCSpeed=32,ClickTP=false}
+local UI,bVer,bInit,OCol,Boxes,savedPos,lastPos,sideCache={},0,false,{},{},{nil,nil,nil},nil,{}
+local cCy,cDk,cOn,cOff,cRed,cTm=f3(0,215,255),f3(24,26,32),f3(0,145,195),f3(38,42,52),f3(255,75,75),f3(75,215,255)
+local OFog,OLight,OShad,fogLock={L.FogStart,L.FogEnd,L.FogColor,{}},{L.Brightness,L.Ambient,L.OutdoorAmbient,L.ExposureCompensation},L.GlobalShadows,false
+local clrAtm=function(a)a.Density,a.Haze,a.Glare=0,0,0 end
+local hookAtm=function(a)
+	if not a:IsA("Atmosphere")then return end
+	local seen=false for _,i in ipairs(OFog[4])do if i[1]==a then seen=true break end end
+	if not seen then table.insert(OFog[4],{a,a.Density,a.Haze,a.Glare})end
+	if Cfg.NoFog then clrAtm(a)end
+	for _,pr in ipairs({"Density","Haze","Glare"})do a:GetPropertyChangedSignal(pr):Connect(function()if Cfg.NoFog and a[pr]>0 then clrAtm(a)end end)end
+end
+saf(function()for _,a in ipairs(L:GetDescendants())do hookAtm(a)end end)
+local setFog=function(on)saf(function()if on then fogLock=true L.FogStart,L.FogEnd=1e6,1e6 for _,a in ipairs(L:GetDescendants())do if a:IsA("Atmosphere")then hookAtm(a)clrAtm(a)end end fogLock=false else L.FogStart,L.FogEnd,L.FogColor=OFog[1],OFog[2],OFog[3]for _,i in ipairs(OFog[4])do if i[1]and i[1].Parent then i[1].Density,i[1].Haze,i[1].Glare=i[2],i[3],i[4]end end end end)end
+L.DescendantAdded:Connect(function(d)if d:IsA("Atmosphere")then task.defer(hookAtm,d)if Cfg.NoFog then task.defer(setFog,true)end end end)
+for _,pr in ipairs({"FogStart","FogEnd"})do L:GetPropertyChangedSignal(pr):Connect(function()if Cfg.NoFog and not fogLock and L[pr]<1e5 then task.defer(setFog,true)end end)end
+local setFB=function(on)saf(function()local l=cl(Cfg.FBLevel,0,10)local a=cl(45+l*21,45,255)L.Brightness,L.Ambient,L.OutdoorAmbient,L.ExposureCompensation=on and(OLight[1]+l*0.35)or OLight[1],on and f3(a,a,a)or OLight[2],on and f3(a,a,a)or OLight[3],on and(OLight[4]+l*0.15)or OLight[4]end)end
+local BP,BF,BD,BE,props={},{},{},{},{"debris","prop","decor","foliage","leaf","grass","trash","rubble"}
+local fxM={ParticleEmitter="Enabled",Trail="Enabled",Beam="Enabled",Smoke="Enabled",Fire="Enabled",Sparkles="Enabled",PointLight="Enabled",SpotLight="Enabled",SurfaceLight="Enabled",Decal="Transparency",Texture="Transparency"}
+local charFxC={ParticleEmitter=true,Trail=true,Beam=true,Smoke=true,Fire=true,Sparkles=true,PointLight=true,SpotLight=true,SurfaceLight=true}
+local getCharModel=function(o)local m=o and o:FindFirstAncestorOfClass("Model")return(m and P:GetPlayerFromCharacter(m))and m or nil end
+local clearCharFX=function()for _,p in ipairs(P:GetPlayers())do if p.Character then for _,d in ipairs(p.Character:GetDescendants())do if charFxC[d.ClassName]then saf(function()d:Destroy()end)end end end end end
+local appFX=function(t,o,p,on,v)if on then if t[o]==nil then t[o]=o[p]o[p]=v end elseif t[o]~=nil and o.Parent then o[p]=t[o]t[o]=nil end end
+local boostItem=function(d,on)
+	if not d or not d.Parent then return end local m=getCharModel(d)if m then if on and charFxC[d.ClassName]then saf(function()d:Destroy()end)end return end
+	if d:IsA("BasePart")then if on then if BP[d]==nil then BP[d]={d.Material,d.CastShadow,d.Reflectance,d.LocalTransparencyModifier}end d.Material,d.CastShadow,d.Reflectance=Enum.Material.SmoothPlastic,false,0 local n=string.lower(d.Name)for _,k in ipairs(props)do if string.find(n,k)then d.LocalTransparencyModifier=1 break end end elseif BP[d]then d.Material,d.CastShadow,d.Reflectance,d.LocalTransparencyModifier=table.unpack(BP[d])BP[d]=nil end
+	else local p=fxM[d.ClassName]if p then appFX(p=="Transparency"and BD or BF,d,p,on,p=="Transparency"and 1 or false)end end
+end
+local setBoost=function(on,smooth,skipScan)
+	bVer+=1 local ver=bVer if not on then bInit=false end
+	saf(function()L.GlobalShadows=not on and OShad or false for _,e in ipairs(L:GetDescendants())do if e:IsA("PostEffect")then appFX(BE,e,"Enabled",on,false)end end if on and type(settings)=="function"then saf(function()settings().Rendering.QualityLevel=Enum.QualityLevel.Level01 end)end if Cfg.FB then setFB(true)end end)
+	if on then clearCharFX()end
+	if skipScan and on and bInit then return end local list=workspace:GetDescendants()if on then bInit=true end
+	local run=function()for i=1,#list do if smooth and(ver~=bVer or not Cfg.FPSBoost)then return end saf(boostItem,list[i],true)if smooth and i%400==0 then RS.Heartbeat:Wait()end end end
+	if smooth and on then task.spawn(run)else saf(run)end
+end
+workspace.DescendantAdded:Connect(function(d)if Cfg.FPSBoost then task.defer(saf,boostItem,d,true)end end)
+local restCol=function()for p,v in pairs(OCol)do if p and p.Parent then saf(function()p.CanCollide=v end)end OCol[p]=nil end end
+local stepNoClip=function()local c=lp.Character if not c then return end if not Cfg.NoClip then restCol()return end for _,p in ipairs(c:GetDescendants())do if p:IsA("BasePart")then if OCol[p]==nil then OCol[p]=p.CanCollide end if p.CanCollide then p.CanCollide=false end end end end
+local tpToCF=function(cf,recBack)local h,r=gH(lp.Character),gR(lp.Character)if not h or not r or h.Health<=0 or typeof(cf)~="CFrame"then return false end if recBack~=false then lastPos=r.CFrame end saf(function()r.AssemblyLinearVelocity,r.AssemblyAngularVelocity=Vector3.zero,Vector3.zero r.CFrame=cf end)return true end
+local pKey=function()return"GreekPos_"..tostring(game.PlaceId)..".json"end
+local loadSlot=function()
+	local d if type(isfile)=="function"and type(readfile)=="function"then local ok,ex=saf(isfile,pKey())if ok and ex then local rOk,raw=saf(readfile,pKey())if rOk and raw then saf(function()d=HS:JSONDecode(raw)end)end end end
+	if type(d)=="table"then for i=1,3 do local c=d[tostring(i)]if type(c)=="table"and #c>=12 then savedPos[i]=CFrame.new(table.unpack(c,1,12))end end if #d>=12 then savedPos[1]=CFrame.new(table.unpack(d,1,12))end
+	elseif type(_G.GreekSavedPos)=="table"then for i=1,3 do if typeof(_G.GreekSavedPos[i])=="CFrame"then savedPos[i]=_G.GreekSavedPos[i]end end elseif typeof(_G.GreekSavedPos)=="CFrame"then savedPos[1]=_G.GreekSavedPos end
+end
+loadSlot()
+local stepTP=function(dt)
+	if not Cfg.TPWalk or Cfg.FreeCam then return end local c,h,r=lp.Character,gH(lp.Character),gR(lp.Character)if not h or not r or h.Health<=0 or h.MoveDirection.Magnitude<=0.01 then return end
+	local dist,dir=cl(Cfg.TPWalkVal,0,50)*0.25*cl(dt*60,0.1,2.5),h.MoveDirection.Unit local delta=dir*dist
+	if not Cfg.NoClip then local hit=rayEx({c},r.Position,delta)if hit then delta=dir*math.min(dist,math.max(0,(hit.Position-r.Position).Magnitude-1.2))end end r.CFrame=r.CFrame+delta
+end
+
+-- FreeCam (บิน + เลื่อนหันหน้าจอแยกซ้าย-ขวาไม่ทับกัน) & Double-Click TP
+local fcCF,fcYaw,fcPitch,fcHud=nil,0,0,nil
+local fcPad={f=false,b=false,l=false,r=false,u=false,d=false}
+local setFreeCam
+local stepFreeCam=function(dt)
+	if not Cfg.FreeCam then return end local cam=workspace.CurrentCamera if not cam then return end
+	if cam.CameraType~=Enum.CameraType.Scriptable then saf(function()cam.CameraType=Enum.CameraType.Scriptable end)end
+	if not fcCF then
+		fcCF=cam.CFrame
+		local _,y,p=fcCF:ToOrientation()
+		fcYaw,fcPitch=y,cl(p,math.rad(-85),math.rad(85))
+	end
+	local rot=CFrame.fromEulerAnglesYXZ(fcPitch,fcYaw,0)
+	local fwdFlat=Vector3.new(rot.LookVector.X,0,rot.LookVector.Z)
+	local rgtFlat=Vector3.new(rot.RightVector.X,0,rot.RightVector.Z)
+	if fwdFlat.Magnitude>1e-4 then fwdFlat=fwdFlat.Unit end
+	if rgtFlat.Magnitude>1e-4 then rgtFlat=rgtFlat.Unit end
+	local move,h=Vector3.zero,gH(lp.Character)
+	if h and h.MoveDirection.Magnitude>0.01 then
+		local md=h.MoveDirection
+		move+=(rot.LookVector*md:Dot(fwdFlat))+(rgtFlat*md:Dot(rgtFlat))
+	end
+	if fcPad.f or UIS:IsKeyDown(Enum.KeyCode.W)or UIS:IsKeyDown(Enum.KeyCode.Up)then move+=rot.LookVector end
+	if fcPad.b or UIS:IsKeyDown(Enum.KeyCode.S)or UIS:IsKeyDown(Enum.KeyCode.Down)then move-=rot.LookVector end
+	if fcPad.r or UIS:IsKeyDown(Enum.KeyCode.D)or UIS:IsKeyDown(Enum.KeyCode.Right)then move+=rgtFlat end
+	if fcPad.l or UIS:IsKeyDown(Enum.KeyCode.A)or UIS:IsKeyDown(Enum.KeyCode.Left)then move-=rgtFlat end
+	if fcPad.u or UIS:IsKeyDown(Enum.KeyCode.Space)or UIS:IsKeyDown(Enum.KeyCode.E)then move+=Vector3.yAxis end
+	if fcPad.d or UIS:IsKeyDown(Enum.KeyCode.LeftControl)or UIS:IsKeyDown(Enum.KeyCode.Q)then move-=Vector3.yAxis end
+	local spd=cl(Cfg.FCSpeed,4,200)*(UIS:IsKeyDown(Enum.KeyCode.LeftShift)and 2 or 1)
+	local pos=fcCF.Position+(move.Magnitude>1e-4 and(move.Unit*spd*cl(dt,0.001,0.1))or Vector3.zero)
+	fcCF=CFrame.new(pos)*rot
+	cam.CFrame=fcCF
+end
+local lastTapT,lastTapPos=0,nil
+local doClickTP=function(screenPos)
+	if not Cfg.ClickTP or typeof(screenPos)~="Vector2"then return end
+	local now=os.clock()
+	local isDouble=lastTapPos and(now-lastTapT)<=0.38 and(screenPos-lastTapPos).Magnitude<=45
+	lastTapT,lastTapPos=now,screenPos
+	if not isDouble then return end
+	lastTapT,lastTapPos=0,nil
+	local cam=workspace.CurrentCamera if not cam then return end
+	local rRay,ign=cam:ViewportPointToRay(screenPos.X,screenPos.Y),{}if lp.Character then table.insert(ign,lp.Character)end
+	local hit=rayEx(ign,rRay.Origin,rRay.Direction*2000)
+	if hit then tpToCF(CFrame.new(hit.Position+Vector3.new(0,2.5,0)))end
+end
+local mkO=function(cls,p,t)local o=Instance.new(cls,p)for k,v in pairs(t or{})do o[k]=v end return o end
+local mkB=function(p,sz,pos,bg,txt,ts,fn,tc)local b=mkO("TextButton",p,{Size=sz,Position=pos,BackgroundColor3=bg,TextColor3=tc or Color3.new(1,1,1),Text=txt,Font=Enum.Font.SourceSansBold,TextSize=ts})if fn then b.MouseButton1Click:Connect(fn)end return b end
+local mkL=function(p,sz,pos,txt,ts,tc,xa)return mkO("TextLabel",p,{Size=sz,Position=pos,BackgroundTransparency=1,TextColor3=tc or f3(240,240,240),Font=Enum.Font.SourceSansBold,TextSize=ts,TextXAlignment=xa or Enum.TextXAlignment.Left,Text=txt})end
+local gui=mkO("ScreenGui",pg,{Name="SCPGui",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=10000})
+local fovF=mkO("Frame",gui,{AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,Visible=false})mkO("UICorner",fovF,{CornerRadius=UDim.new(1,0)})mkO("UIStroke",fovF,{Thickness=1.5,Color=cCy})
+
+-- HUD แยกฝั่งซ้าย (ปุ่มเดิน/ขึ้น/ลง) และฝั่งขวา (พื้นที่ลากหันกล้อง) ไม่ทับกัน
+local bindHold=function(b,key)
+	b.InputBegan:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then fcPad[key]=true end end)
+	b.InputEnded:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then fcPad[key]=false end end)
+end
+fcHud=mkO("Frame",gui,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false,ZIndex=5})
+local camZone=mkO("Frame",fcHud,{Size=UDim2.new(0.52,-12,1,-120),Position=UDim2.new(0.48,6,0,50),BackgroundColor3=Color3.new(1,1,1),BackgroundTransparency=0.95,BorderSizePixel=0,ZIndex=5})
+mkL(camZone,UDim2.new(1,0,0,18),UDim2.fromOffset(0,4),"ลากฝั่งนี้หันกล้อง",10,f3(180,220,255),Enum.TextXAlignment.Center).ZIndex=6
+local lookDrag,lookInp,lastLookPos=false,nil,nil
+camZone.InputBegan:Connect(function(i)
+	if not Cfg.FreeCam then return end
+	if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+		lookDrag,lookInp,lastLookPos=true,i,i.Position
+	end
+end)
+camZone.InputChanged:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch then
+		if lookDrag and(i==lookInp or i.UserInputType==Enum.UserInputType.Touch)then
+			local cur=lastLookPos and i.Position or i.Position
+			if lastLookPos then
+				local d=cur-lastLookPos
+				fcYaw-=d.X*0.0055
+				fcPitch=cl(fcPitch-d.Y*0.0055,math.rad(-85),math.rad(85))
+			end
+			lastLookPos=cur
+		end
+	end
+end)
+UIS.InputEnded:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+		if i==lookInp or not lookInp or lookInp.UserInputState==Enum.UserInputState.End then
+			lookDrag,lookInp,lastLookPos=false,nil,nil
+		end
+	end
+end)
+local padBox=mkO("Frame",fcHud,{Size=UDim2.fromOffset(156,124),Position=UDim2.new(0,14,1,-138),BackgroundTransparency=1,ZIndex=6})
+bindHold(mkB(padBox,UDim2.fromOffset(44,36),UDim2.fromOffset(56,2),f3(35,40,52),"เดิน",10),"f")
+bindHold(mkB(padBox,UDim2.fromOffset(44,36),UDim2.fromOffset(56,86),f3(35,40,52),"ถอย",10),"b")
+bindHold(mkB(padBox,UDim2.fromOffset(44,36),UDim2.fromOffset(8,44),f3(35,40,52),"ซ้าย",10),"l")
+bindHold(mkB(padBox,UDim2.fromOffset(44,36),UDim2.fromOffset(104,44),f3(35,40,52),"ขวา",10),"r")
+bindHold(mkB(padBox,UDim2.fromOffset(44,28),UDim2.fromOffset(2,2),f3(0,130,175),"ขึ้น",9),"u")
+bindHold(mkB(padBox,UDim2.fromOffset(44,28),UDim2.fromOffset(110,2),f3(175,65,65),"ลง",9),"d")
+setFreeCam=function(on)
+	Cfg.FreeCam=on
+	for k in pairs(fcPad)do fcPad[k]=false end
+	lookDrag,lookInp,lastLookPos=false,nil,nil
+	if fcHud then fcHud.Visible=on end
+	local cam,r=workspace.CurrentCamera,gR(lp.Character)
+	if on then
+		if cam then fcCF=cam.CFrame local _,y,p=fcCF:ToOrientation()fcYaw,fcPitch=y,cl(p,math.rad(-85),math.rad(85))saf(function()cam.CameraType=Enum.CameraType.Scriptable end)end
+		if r then saf(function()r.Anchored=true r.AssemblyLinearVelocity,r.AssemblyAngularVelocity=Vector3.zero,Vector3.zero end)end
+	else
+		if r then saf(function()r.Anchored=false end)end
+		if cam then saf(function()cam.CameraType=Enum.CameraType.Custom local h=gH(lp.Character)if h then cam.CameraSubject=h end end)end
+		fcCF=nil
+	end
+end
+local syncAll=function(mode)saf(function()
+	local curPg=lp:FindFirstChild("PlayerGui")if curPg and gui.Parent~=curPg then gui.Parent=curPg end table.clear(OCol)
+	for k,fn in pairs({NoClip=stepNoClip,NoFog=function()setFog(true)end,FPSBoost=function()setBoost(true,true,mode=="spawn")end,FB=function()setFB(true)end,FreeCam=function()setFreeCam(true)end})do if Cfg[k]then fn()end end
+	for _,f in ipairs(UI)do saf(f)end
+end)end
+lp.CharacterAdded:Connect(function(c)c:WaitForChild("Humanoid",5)task.defer(syncAll,"spawn")end)
+local fndKw=function(s,list)s=string.lower(tostring(s or""))if s==""then return false end for _,w in ipairs(list)do if string.find(s,w,1,true)then return true end end return false end
+local isRedCol=function(col)if typeof(col)~="Color3"then return false end return col.R>0.65 and col.G<0.35 and col.B<0.35 end
+local fndGroup=function(raw,col)
+	if isRedCol(col)then return"scp"end
+	local s=string.lower(tostring(raw or""))if s==""then return nil end
+	if fndKw(s,{"scp-","red"})or string.match(s,"^scp%s*%d")or string.find(s,"scp",1,true)then return"scp"end
+	if fndKw(s,{"chaos","insurgency","class-d","class d","d-class","d class"})then return"chaos_d"end
+	if fndKw(s,{"foundation","mtf","mobile task","ntf","nine-tailed","guard","security","scientist","research","medic","zone","facility","director","commander","captain","lieutenant","sergeant","cadet","operative","epsilon","nu-7","alpha-1","beta-7","delta-5"})then return"foundation"end
+	return s
+end
+local getSideInfo=function(p,c)
+	local now,hit=os.clock(),sideCache[p]if hit and(now-hit[1])<0.25 then return hit[2],hit[3]end
+	local grp,col=nil,p.Team and p.Team.TeamColor.Color
+	if p.Team then grp=fndGroup(p.Team.Name,col)end
+	local ls=p:FindFirstChild("leaderstats")
+	if ls then for _,v in ipairs(ls:GetChildren())do if(v:IsA("StringValue")or v:IsA("ObjectValue"))and fndKw(v.Name,{"team","role","class","faction","rank","division"})then grp=grp or fndGroup(v:IsA("StringValue")and v.Value or(v.Value and v.Value.Name),col)end end end
+	if c then
+		for _,v in ipairs(c:GetChildren())do if(v:IsA("StringValue")or v:IsA("ObjectValue"))and fndKw(v.Name,{"team","role","faction","side","class","rank","division"})then grp=grp or fndGroup(v:IsA("StringValue")and v.Value or(v.Value and v.Value.Name),col)end end
+		for _,a in ipairs({"Team","Role","Faction","Side","Class","Rank","Division"})do local av=c:GetAttribute(a)or p:GetAttribute(a)if av~=nil then grp=grp or fndGroup(av,col)break end end
+		if not grp then for _,d in ipairs(c:GetDescendants())do if d:IsA("TextLabel")and d.Text~=""and not fndKw(d.Text,{p.Name,p.DisplayName})then local g=fndGroup(d.Text,d.TextColor3)if g=="scp"or g=="chaos_d"or g=="foundation"then grp=g break end end end end
+		if not grp then for _,d in ipairs(c:GetDescendants())do if d:IsA("Highlight")and d.Enabled then grp=isRedCol(d.FillColor)and"scp"or("hl:"..fl(d.FillColor.R*255)..":"..fl(d.FillColor.G*255)..":"..fl(d.FillColor.B*255))break end end end
+	end
+	sideCache[p]={now,grp,col}return grp,col
+end
+local isSameSide=function(p,c)
+	if not Cfg.TeamCheck then return false end
+	if lp.Team and p.Team and lp.Team==p.Team then return true end
+	local myGrp,oGrp=select(1,getSideInfo(lp,lp.Character)),select(1,getSideInfo(p,c))
+	return myGrp~=nil and oGrp~=nil and myGrp==oGrp
+end
+local isEnemy=function(p)return p and p~=lp and not isSameSide(p,p.Character)end
+local isAliveTgt=function(c,h,r)
+	if not c or not c.Parent or not h or not r or not r.Parent or h.Health<=0 then return false end
+	local st=h:GetState()
+	if st==Enum.HumanoidStateType.Dead or st==Enum.HumanoidStateType.Ragdoll or st==Enum.HumanoidStateType.Physics or h.PlatformStand then return false end
+	if c:GetAttribute("Downed")==true or c:GetAttribute("Knocked")==true or c:GetAttribute("IsDead")==true then return false end
+	return true
+end
+local aliveP=function(p)local c,h,r=p.Character,gH(p.Character),gR(p.Character)return(isAliveTgt(c,h,r))and c:FindFirstChild("Head")or nil,r,h end
+local gapWords={"fence","grate","gate","bars","bar","window","glass","vent","hole","mesh","lattice","wire","net","chainlink"}
+local wallBangWords={"thin","wood","plywood","drywall","panel","sheet","partition","break","destruct","bang","pen","cover","shutter","board"}
+local getPartThickness=function(part)local sz=part.Size return math.min(sz.X,sz.Y,sz.Z)end
+local isGapOrFencePart=function(part)
+	if not part:IsA("BasePart")then return true end
+	if not part.CanCollide and part.Transparency>=0.85 then return true end
+	if part.Transparency>=0.9 then return true end
+	local n,pn=string.lower(part.Name),part.Parent and string.lower(part.Parent.Name)or""
+	for _,k in ipairs(gapWords)do if string.find(n,k,1,true)or string.find(pn,k,1,true)then return true end end
+	return false
+end
+local isPenetrableWall=function(part)
+	if not part:IsA("BasePart")then return true end
+	if isGapOrFencePart(part)then return true end
+	if part:GetAttribute("Penetrable")==true or part:GetAttribute("Wallbang")==true or part:GetAttribute("Breakable")==true then return true end
+	local n,pn=string.lower(part.Name),part.Parent and string.lower(part.Parent.Name)or""
+	for _,k in ipairs(wallBangWords)do if string.find(n,k,1,true)or string.find(pn,k,1,true)then return true end end
+	if getPartThickness(part)<=1.6 and not string.find(n,"solid",1,true)and not string.find(n,"heavy",1,true)and not string.find(n,"bunker",1,true)then return true end
+	return false
+end
+local canSeeTarget=function(camPos,targetPos,targetChar)
+	local ign={}
+	if lp.Character then table.insert(ign,lp.Character)end
+	for _,pl in ipairs(P:GetPlayers())do if pl.Character then table.insert(ign,pl.Character)end end
+	local curOrigin=camPos
+	for _=1,8 do
+		local rem=targetPos-curOrigin
+		if rem.Magnitude<=0.35 then return true end
+		local hit=rayEx(ign,curOrigin,rem)
+		if not hit then return true end
+		local hp=hit.Instance
+		if targetChar and hp and hp:IsDescendantOf(targetChar)then return true end
+		if hp and(isGapOrFencePart(hp)or isPenetrableWall(hp))then table.insert(ign,hp)curOrigin=hit.Position+rem.Unit*0.08
+		else return false end
+	end
+	local finalHit=rayEx(ign,curOrigin,targetPos-curOrigin)
+	return finalHit==nil or(targetChar and finalHit.Instance and finalHit.Instance:IsDescendantOf(targetChar))
+end
+local mkBox=function(p)
+	if p~=lp and not Boxes[p]then local f,hpTxt=mkO("Frame",gui,{BackgroundTransparency=1,BorderSizePixel=0,Visible=false,ZIndex=2}),mkL(gui,UDim2.fromOffset(100,14),UDim2.new(),"",11,f3(80,255,120),Enum.TextXAlignment.Center)
+		hpTxt.AnchorPoint,hpTxt.ZIndex=Vector2.new(0.5,0),4 Boxes[p]={f,mkO("UIStroke",f,{Thickness=1.5,Color=cRed}),hpTxt} end
+end
+for _,p in ipairs(P:GetPlayers())do mkBox(p)end
+P.PlayerAdded:Connect(mkBox)P.PlayerRemoving:Connect(function(p)sideCache[p]=nil if Boxes[p]then Boxes[p][1]:Destroy()Boxes[p][3]:Destroy()Boxes[p]=nil end end)
+local getTgt=function()
+	local cam,mR=workspace.CurrentCamera,gR(lp.Character)if not cam or not mR then return end local ctr,best,bf=Vector2.new(cam.ViewportSize.X*0.5,cam.ViewportSize.Y*0.5),nil,Cfg.FOV
+	for _,p in ipairs(P:GetPlayers())do if isEnemy(p)then local hd,rt=aliveP(p)local pt=hd or rt
+		if pt and rt and(rt.Position-mR.Position).Magnitude<=Cfg.MaxDist then
+			local pos,vis=cam:WorldToViewportPoint(pt.Position)
+			if vis and pos.Z>0 and canSeeTarget(cam.CFrame.Position,pt.Position,p.Character)then
+				local d=(Vector2.new(pos.X,pos.Y)-ctr).Magnitude if d<=bf then bf,best=d,pt end
+			end
+		end
+	end end return best
+end
+local hideESP=function(b)b[1].Visible,b[3].Visible=false,false end
+local updESP=function()
+	local cam,mR=workspace.CurrentCamera,gR(lp.Character)
+	for p,b in pairs(Boxes)do local f,s,hpTxt,hd,rt,hm=b[1],b[2],b[3],aliveP(p)local dist=rt and mR and(rt.Position-mR.Position).Magnitude or math.huge
+		local enemy=isEnemy(p)local showBox=cam and mR and rt and dist<=Cfg.ESPDist and(enemy and Cfg.ESP or(not enemy and Cfg.ESPTeam))
+		if not showBox then hideESP(b)else
+			local rP,vis=cam:WorldToViewportPoint(rt.Position)local tP,bP=cam:WorldToViewportPoint((hd and(hd.Position+Vector3.new(0,0.65,0)))or(rt.Position+Vector3.new(0,2.2,0))),cam:WorldToViewportPoint(rt.Position-Vector3.new(0,3,0))
+			if vis and rP.Z>0 then local h=cl(math.abs(tP.Y-bP.Y),16,600)local w=h*0.58 local col=select(2,getSideInfo(p,p.Character))
+				local bx,by=rP.X-w*0.5,rP.Y-h*0.5 s.Color,f.Size,f.Position,f.Visible=(typeof(col)=="Color3")and col or(enemy and cRed or cTm),UDim2.fromOffset(w,h),UDim2.fromOffset(bx,by),true
+				local sh=Cfg.ESPHP and hm and hm.MaxHealth>0 and dist<=Cfg.HPDist hpTxt.Visible=sh and true or false
+				if sh then local r=cl(hm.Health/hm.MaxHealth,0,1)hpTxt.TextColor3=r>0.5 and f3(80,255,120)or(r>0.2 and f3(255,225,60)or f3(255,65,65))hpTxt.Text,hpTxt.Position="HP: "..fl(hm.Health+0.5),UDim2.fromOffset(bx+w*0.5,by+h+1)end
+			else hideESP(b)end
+		end
+	end
+end
+local saveCfg=function()_G.GreekCfg=Cfg return(type(writefile)=="function"and saf(writefile,"GreekConfig.json",HS:JSONEncode(Cfg)))and"Saved!"or"Saved (Mem)"end
+local loadCfg=function()
+	local src if type(isfile)=="function"and type(readfile)=="function"then local ok,ex=saf(isfile,"GreekConfig.json")if ok and ex then local rOk,raw=saf(readfile,"GreekConfig.json")if rOk and raw then saf(function()src=HS:JSONDecode(raw)end)end end end
+	src=type(src)=="table"and src or _G.GreekCfg if type(src)~="table"then return"No Save"end for k,v in pairs(src)do if Cfg[k]~=nil and type(v)==type(Cfg[k])then Cfg[k]=v end end
+	if not Cfg.NoClip then restCol()end if not Cfg.FreeCam then setFreeCam(false)end syncAll("spawn")return"Loaded!"
+end
+local togBtn=mkB(gui,UDim2.fromOffset(74,24),UDim2.fromOffset(10,60),f3(0,150,210),"SCP",11)togBtn.Active,togBtn.Draggable=true,true
+local win=mkO("Frame",gui,{Size=UDim2.fromOffset(276,286),Position=UDim2.fromOffset(92,60),BackgroundColor3=cDk,BorderSizePixel=0,Active=true,Draggable=true,ZIndex=10})
+mkL(win,UDim2.new(1,-34,0,22),UDim2.fromOffset(6,0),"SCP",13,cCy)
+local body=mkO("Frame",win,{Size=UDim2.new(1,0,1,-22),Position=UDim2.fromOffset(0,22),BackgroundTransparency=1})
+mkB(win,UDim2.fromOffset(18,16),UDim2.new(1,-22,0,3),f3(50,54,66),"-",13,function()win.Visible=false end)
+togBtn.MouseButton1Click:Connect(function()win.Visible=not win.Visible end)
+local pFor=function(c,r)return UDim2.fromOffset(c==1 and 4 or 140,2+(r-1)*19)end
+local bindTog=function(b,getS,setS,getT)local function upd()local v=getS()b.Text,b.BackgroundColor3=getT(v),v and cOn or cOff end b.MouseButton1Click:Connect(function()setS()upd()end)upd()table.insert(UI,upd)end
+local mkTog=function(txt,c,r,k,cb)bindTog(mkB(body,UDim2.fromOffset(132,17),pFor(c,r),cOff,"",9),function()return Cfg[k]end,function()Cfg[k]=not Cfg[k]if cb then cb(Cfg[k])end end,function(v)return txt..": "..(v and"ON"or"OFF")end)end
+local mkStep=function(txt,c,r,k,st,mn,mx,cb)
+	local row,l=mkO("Frame",body,{Size=UDim2.fromOffset(132,17),Position=pFor(c,r),BackgroundColor3=cOff,BorderSizePixel=0}),nil
+	l=mkL(row,UDim2.new(0.72,0,1,0),UDim2.fromOffset(4,0),"",8.5)
+	local function upd()l.Text=txt..": "..fmt(Cfg[k])end
+	local function cm(v)Cfg[k]=cl(fl(v*100+0.5)/100,mn,mx)if cb then cb(Cfg[k])end upd()end
+	for i,d in ipairs({{-34,"-"},{-17,"+"}})do mkB(row,UDim2.fromOffset(15,13),UDim2.new(1,d[1],0.5,-6.5),f3(60,66,82),d[2],11,function()cm(Cfg[k]+(i==1 and -st or st))end)end upd()table.insert(UI,upd)end
+mkTog("Aimbot",1,1,"Aim")
+for _,m in ipairs({{"FOV Radius",1,2,"FOV",25,25,600},{"Max Distance",1,3,"MaxDist",50,50,2000},{"Stickiness",1,4,"Sticky",5,5,100},{"FC Speed",1,7,"FCSpeed",4,4,200},{"TPWalk Val",1,9,"TPWalkVal",0.1,0,50},{"ESP Dist",2,2,"ESPDist",50,50,2000},{"FB Level",2,6,"FBLevel",1,0,10,function()if Cfg.FB then setFB(true)end end},{"HP Dist",2,8,"HPDist",50,50,2000}})do mkStep(table.unpack(m))end
+for _,t in ipairs({{"FPS Boost",1,6,"FPSBoost",function(v)setBoost(v,true,false)end},{"TPWalk",1,8,"TPWalk"},{"FreeCam",1,10,"FreeCam",setFreeCam},{"ESP Enemies",2,1,"ESP"},{"ESP Team",2,10,"ESPTeam"},{"NoClip",2,3,"NoClip",restCol},{"No Fog",2,4,"NoFog",setFog},{"FB",2,5,"FB",setFB},{"ESP HP",2,7,"ESPHP"},{"Click TP (2x)",2,9,"ClickTP"}})do mkTog(table.unpack(t))end
+UIS.InputBegan:Connect(function(inp,gp)
+	if gp then return end
+	if inp.UserInputType==Enum.UserInputType.MouseButton1 or inp.UserInputType==Enum.UserInputType.Touch then
+		if Cfg.ClickTP then doClickTP(inp.Position)end
+	end
+end)
+local bindFlash=function(b,lbl,fn)b.MouseButton1Click:Connect(function()local r=fn()b.Text=r task.delay(1.2,function()if b.Parent then b.Text=lbl end end)end)end
+local botRow=mkO("Frame",body,{Size=UDim2.fromOffset(268,17),Position=UDim2.fromOffset(4,235),BackgroundTransparency=1})
+bindTog(mkB(botRow,UDim2.fromOffset(132,17),UDim2.fromOffset(0,0),cOff,"",9),function()return Cfg.ShowFOV end,function()Cfg.ShowFOV=not Cfg.ShowFOV end,function(v)return"Show FOV: "..(v and"ON"or"OFF")end)
+for _,info in ipairs({{136,f3(0,155,110),"Save",saveCfg},{203,f3(65,95,165),"Load",loadCfg}})do local b=mkB(botRow,UDim2.fromOffset(65,17),UDim2.fromOffset(info[1],0),info[2],info[3],9)bindFlash(b,info[3],info[4])end
+RS.Stepped:Connect(stepNoClip)
+RS.Heartbeat:Connect(function(dt)stepTP(dt)stepFreeCam(dt)end)
+RS.RenderStepped:Connect(function(dt)
+	local cam=workspace.CurrentCamera if not cam then return end
+	fovF.Position,fovF.Size,fovF.Visible=UDim2.fromOffset(cam.ViewportSize.X*0.5,cam.ViewportSize.Y*0.5),UDim2.fromOffset(Cfg.FOV*2,Cfg.FOV*2),Cfg.Aim and Cfg.ShowFOV
+	if Cfg.Aim then local tgt=getTgt()if tgt then cam.CFrame=cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position,tgt.Position),cl((Cfg.Sticky/100)*math.min(dt*18,1),0.02,1))end end
+	updESP()
+end)
