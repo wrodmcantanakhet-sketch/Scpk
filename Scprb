@@ -1,0 +1,176 @@
+local P,RS,L,HS,UIS=game:GetService("Players"),game:GetService("RunService"),game:GetService("Lighting"),game:GetService("HttpService"),game:GetService("UserInputService")
+local lp,cl,fl,f3,saf=P.LocalPlayer or P.PlayerAdded:Wait(),math.clamp,math.floor,Color3.fromRGB,pcall
+local pg=lp:WaitForChild("PlayerGui")if pg:FindFirstChild("SCPGui")then pg.SCPGui:Destroy()end
+local gH,gR=function(c)return c and c:FindFirstChildOfClass("Humanoid")end,function(c)return c and(c:FindFirstChild("HumanoidRootPart")or c:FindFirstChild("UpperTorso")or c:FindFirstChild("Torso"))end
+local rayEx=function(ig,o,d)local rp=RaycastParams.new()rp.FilterType,rp.FilterDescendantsInstances=Enum.RaycastFilterType.Exclude,ig return workspace:Raycast(o,d,rp)end
+local fmt=function(n)local v=fl(n*100+0.5)/100 return math.abs(v-fl(v+0.5))<1e-6 and tostring(fl(v+0.5))or tostring(v)end
+local Cfg={Aim=false,FOV=150,ShowFOV=true,MaxDist=500,Sticky=35,ESP=false,ESPTeam=false,ESPHP=true,HPDist=1000,ESPDist=1000,TeamCheck=true,NoClip=false,NoFog=false,FPSBoost=false,FB=false,FBLevel=5,TPWalk=false,TPWalkVal=0.4}
+local UI,bVer,bInit,OCol,Boxes,savedPos,lastPos,sideCache={},0,false,{},{},{nil,nil,nil},nil,{}
+local cCy,cDk,cOn,cOff,cRed,cTm=f3(0,215,255),f3(24,26,32),f3(0,145,195),f3(38,42,52),f3(255,75,75),f3(75,215,255)
+local OFog,OLight,OShad,fogLock={L.FogStart,L.FogEnd,L.FogColor,{}},{L.Brightness,L.Ambient,L.OutdoorAmbient,L.ExposureCompensation},L.GlobalShadows,false
+local clrAtm=function(a)a.Density,a.Haze,a.Glare=0,0,0 end
+local hookAtm=function(a)
+	if not a:IsA("Atmosphere")then return end
+	local seen=false for _,i in ipairs(OFog[4])do if i[1]==a then seen=true break end end
+	if not seen then table.insert(OFog[4],{a,a.Density,a.Haze,a.Glare})end
+	if Cfg.NoFog then clrAtm(a)end
+	for _,pr in ipairs({"Density","Haze","Glare"})do a:GetPropertyChangedSignal(pr):Connect(function()if Cfg.NoFog and a[pr]>0 then clrAtm(a)end end)end
+end
+saf(function()for _,a in ipairs(L:GetDescendants())do hookAtm(a)end end)
+local setFog=function(on)saf(function()if on then fogLock=true L.FogStart,L.FogEnd=1e6,1e6 for _,a in ipairs(L:GetDescendants())do if a:IsA("Atmosphere")then hookAtm(a)clrAtm(a)end end fogLock=false else L.FogStart,L.FogEnd,L.FogColor=OFog[1],OFog[2],OFog[3]for _,i in ipairs(OFog[4])do if i[1]and i[1].Parent then i[1].Density,i[1].Haze,i[1].Glare=i[2],i[3],i[4]end end end end)end
+L.DescendantAdded:Connect(function(d)if d:IsA("Atmosphere")then task.defer(hookAtm,d)if Cfg.NoFog then task.defer(setFog,true)end end end)
+for _,pr in ipairs({"FogStart","FogEnd"})do L:GetPropertyChangedSignal(pr):Connect(function()if Cfg.NoFog and not fogLock and L[pr]<1e5 then task.defer(setFog,true)end end)end
+local setFB=function(on)saf(function()local l=cl(Cfg.FBLevel,0,10)local a=cl(45+l*21,45,255)L.Brightness,L.Ambient,L.OutdoorAmbient,L.ExposureCompensation=on and(OLight[1]+l*0.35)or OLight[1],on and f3(a,a,a)or OLight[2],on and f3(a,a,a)or OLight[3],on and(OLight[4]+l*0.15)or OLight[4]end)end
+local BP,BF,BD,BE,props={},{},{},{},{"debris","prop","decor","foliage","leaf","grass","trash","rubble"}
+local fxM={ParticleEmitter="Enabled",Trail="Enabled",Beam="Enabled",Smoke="Enabled",Fire="Enabled",Sparkles="Enabled",PointLight="Enabled",SpotLight="Enabled",SurfaceLight="Enabled",Decal="Transparency",Texture="Transparency"}
+local charFxC={ParticleEmitter=true,Trail=true,Beam=true,Smoke=true,Fire=true,Sparkles=true,PointLight=true,SpotLight=true,SurfaceLight=true}
+local getCharModel=function(o)local m=o and o:FindFirstAncestorOfClass("Model")return(m and P:GetPlayerFromCharacter(m))and m or nil end
+local clearCharFX=function()for _,p in ipairs(P:GetPlayers())do if p.Character then for _,d in ipairs(p.Character:GetDescendants())do if charFxC[d.ClassName]then saf(function()d:Destroy()end)end end end end end
+local appFX=function(t,o,p,on,v)if on then if t[o]==nil then t[o]=o[p]o[p]=v end elseif t[o]~=nil and o.Parent then o[p]=t[o]t[o]=nil end end
+local boostItem=function(d,on)
+	if not d or not d.Parent then return end local m=getCharModel(d)if m then if on and charFxC[d.ClassName]then saf(function()d:Destroy()end)end return end
+	if d:IsA("BasePart")then if on then if BP[d]==nil then BP[d]={d.Material,d.CastShadow,d.Reflectance,d.LocalTransparencyModifier}end d.Material,d.CastShadow,d.Reflectance=Enum.Material.SmoothPlastic,false,0 local n=string.lower(d.Name)for _,k in ipairs(props)do if string.find(n,k)then d.LocalTransparencyModifier=1 break end end elseif BP[d]then d.Material,d.CastShadow,d.Reflectance,d.LocalTransparencyModifier=table.unpack(BP[d])BP[d]=nil end
+	else local p=fxM[d.ClassName]if p then appFX(p=="Transparency"and BD or BF,d,p,on,p=="Transparency"and 1 or false)end end
+end
+local setBoost=function(on,smooth,skipScan)
+	bVer+=1 local ver=bVer if not on then bInit=false end
+	saf(function()L.GlobalShadows=not on and OShad or false for _,e in ipairs(L:GetDescendants())do if e:IsA("PostEffect")then appFX(BE,e,"Enabled",on,false)end end if on and type(settings)=="function"then saf(function()settings().Rendering.QualityLevel=Enum.QualityLevel.Level01 end)end if Cfg.FB then setFB(true)end end)
+	if on then clearCharFX()end
+	if skipScan and on and bInit then return end local list=workspace:GetDescendants()if on then bInit=true end
+	local run=function()for i=1,#list do if smooth and(ver~=bVer or not Cfg.FPSBoost)then return end saf(boostItem,list[i],true)if smooth and i%400==0 then RS.Heartbeat:Wait()end end end
+	if smooth and on then task.spawn(run)else saf(run)end
+end
+workspace.DescendantAdded:Connect(function(d)if Cfg.FPSBoost then task.defer(saf,boostItem,d,true)end end)
+local restCol=function()for p,v in pairs(OCol)do if p and p.Parent then saf(function()p.CanCollide=v end)end OCol[p]=nil end end
+local stepNoClip=function()local c=lp.Character if not c then return end if not Cfg.NoClip then restCol()return end for _,p in ipairs(c:GetDescendants())do if p:IsA("BasePart")then if OCol[p]==nil then OCol[p]=p.CanCollide end if p.CanCollide then p.CanCollide=false end end end end
+local tpToCF=function(cf,recBack)local h,r=gH(lp.Character),gR(lp.Character)if not h or not r or h.Health<=0 or typeof(cf)~="CFrame"then return false end if recBack~=false then lastPos=r.CFrame end saf(function()r.AssemblyLinearVelocity,r.AssemblyAngularVelocity=Vector3.zero,Vector3.zero r.CFrame=cf end)return true end
+local pKey=function()return"GreekPos_"..tostring(game.PlaceId)..".json"end
+local loadSlot=function()
+	local d if type(isfile)=="function"and type(readfile)=="function"then local ok,ex=saf(isfile,pKey())if ok and ex then local rOk,raw=saf(readfile,pKey())if rOk and raw then saf(function()d=HS:JSONDecode(raw)end)end end end
+	if type(d)=="table"then for i=1,3 do local c=d[tostring(i)]if type(c)=="table"and #c>=12 then savedPos[i]=CFrame.new(table.unpack(c,1,12))end end if #d>=12 then savedPos[1]=CFrame.new(table.unpack(d,1,12))end
+	elseif type(_G.GreekSavedPos)=="table"then for i=1,3 do if typeof(_G.GreekSavedPos[i])=="CFrame"then savedPos[i]=_G.GreekSavedPos[i]end end elseif typeof(_G.GreekSavedPos)=="CFrame"then savedPos[1]=_G.GreekSavedPos end
+end
+loadSlot()
+local stepTP=function(dt)
+	if not Cfg.TPWalk then return end local c,h,r=lp.Character,gH(lp.Character),gR(lp.Character)if not h or not r or h.Health<=0 or h.MoveDirection.Magnitude<=0.01 then return end
+	local dist,dir=cl(Cfg.TPWalkVal,0,50)*0.25*cl(dt*60,0.1,2.5),h.MoveDirection.Unit local delta=dir*dist
+	if not Cfg.NoClip then local hit=rayEx({c},r.Position,delta)if hit then delta=dir*math.min(dist,math.max(0,(hit.Position-r.Position).Magnitude-1.2))end end r.CFrame=r.CFrame+delta
+end
+local seeThroughWords={"vent","grate","grille","bars","bar","fence","rail","railing","gate","mesh","lattice","window","glass","pane","wire","net","chainlink","hole","slit","slot","opening","aperture"," louver","louvers"}
+local solidWallWords={"wall","solidwall","concrete","brick","bulkhead","blastdoor","blast door","door","slab","pillar","column"}
+local isSeeThroughPart=function(p)
+	if not p or not p:IsA("BasePart")then return false end
+	local effTrans=math.max(p.Transparency or 0,p.LocalTransparencyModifier or 0)
+	if effTrans>=0.55 then return true end
+	local nm=string.lower(p.Name or"")
+	local pnm=p.Parent and p.Parent~=workspace and string.lower(p.Parent.Name or"")or""
+	for _,sw in ipairs(solidWallWords)do
+		if string.find(nm,sw,1,true)or string.find(pnm,sw,1,true)then
+			local hasHoleKeyword=false
+			for _,hw in ipairs(seeThroughWords)do
+				if string.find(nm,hw,1,true)or string.find(pnm,hw,1,true)then hasHoleKeyword=true break end
+			end
+			if not hasHoleKeyword then return false end
+		end
+	end
+	for _,w in ipairs(seeThroughWords)do
+		if string.find(nm,w,1,true)or string.find(pnm,w,1,true)then return true end
+	end
+	if not p.CanCollide then return true end
+	local sz=p.Size
+	local minAxis=math.min(sz.X,sz.Y,sz.Z)
+	if minAxis<=0.35 then return true end
+	return false
+end
+local canSeeTarget=function(originPos,targetPart,extraIgnore)
+	if typeof(originPos)~="Vector3"or not targetPart or not targetPart:IsA("BasePart")then return false end
+	local ig={}
+	if lp.Character then table.insert(ig,lp.Character)end
+	local tChar=targetPart:FindFirstAncestorOfClass("Model")
+	if tChar then table.insert(ig,tChar)end
+	if type(extraIgnore)=="table"then for _,x in ipairs(extraIgnore)do if x then table.insert(ig,x)end end end
+	local curPos,goalPos=originPos,targetPart.Position
+	for _=1,16 do
+		local dir=goalPos-curPos
+		local dist=dir.Magnitude
+		if dist<=1e-3 then return true end
+		local hit=rayEx(ig,curPos,dir)
+		if not hit or not hit.Instance then return true end
+		local hInst=hit.Instance
+		if hInst==targetPart or(tChar and hInst:IsDescendantOf(tChar))then return true end
+		if isSeeThroughPart(hInst)then
+			table.insert(ig,hInst)
+			curPos=hit.Position+dir.Unit*0.05
+		else
+			return false
+		end
+	end
+	return false
+end
+local getAimPart=function(char)
+	if not char then return nil end
+	return char:FindFirstChild("Head")or char:FindFirstChild("UpperTorso")or char:FindFirstChild("Torso")or gR(char)
+end
+local isEnemyChar=function(plr,char)
+	if not plr or plr==lp or not char then return false end
+	local h,r=gH(char),gR(char)
+	if not h or not r or h.Health<=0 then return false end
+	if Cfg.TeamCheck and lp.Team and plr.Team and lp.Team==plr.Team then return false end
+	return true
+end
+local getVisibleAimTarget=function(cam)
+	if not cam then return nil end
+	local vp=cam.ViewportSize
+	local center=Vector2.new(vp.X*0.5,vp.Y*0.5)
+	local origin=cam.CFrame.Position
+	local bestPart,bestScore=nil,math.huge
+	for _,plr in ipairs(P:GetPlayers())do
+		local char=plr.Character
+		if isEnemyChar(plr,char)then
+			local part=getAimPart(char)
+			if part then
+				local dist=(part.Position-origin).Magnitude
+				if dist<=Cfg.MaxDist then
+					local sp,onScreen=cam:WorldToViewportPoint(part.Position)
+					if onScreen and sp.Z>0 then
+						local scrDist=(Vector2.new(sp.X,sp.Y)-center).Magnitude
+						if scrDist<=Cfg.FOV and canSeeTarget(origin,part)then
+							local score=scrDist+dist*0.15
+							if score<bestScore then
+								bestScore=score
+								bestPart=part
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return bestPart
+end
+local lockedPart=nil
+local stepAimbot=function(dt)
+	local cam=workspace.CurrentCamera
+	if not Cfg.Aim or not cam then lockedPart=nil return end
+	local origin=cam.CFrame.Position
+	if lockedPart and lockedPart.Parent then
+		local char=lockedPart:FindFirstAncestorOfClass("Model")
+		local plr=char and P:GetPlayerFromCharacter(char)
+		local h=gH(char)
+		local dist=(lockedPart.Position-origin).Magnitude
+		if not(plr and isEnemyChar(plr,char)and h and h.Health>0 and dist<=Cfg.MaxDist and canSeeTarget(origin,lockedPart))then
+			lockedPart=nil
+		end
+	else
+		lockedPart=nil
+	end
+	local target=lockedPart or getVisibleAimTarget(cam)
+	if target then
+		lockedPart=target
+		local goalCF=CFrame.lookAt(origin,target.Position)
+		local alpha=1-math.exp(-cl(Cfg.Sticky,1,100)*0.35*cl(dt or 1/60,0.001,0.1))
+		cam.CFrame=cam.CFrame:Lerp(goalCF,alpha)
+	else
+		lockedPart=nil
+	end
+end
